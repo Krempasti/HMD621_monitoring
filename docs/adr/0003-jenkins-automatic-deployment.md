@@ -1,6 +1,6 @@
 # ADR 0003: Automatic Deployment from Jenkins
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-13
 
 ## Context

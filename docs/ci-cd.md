@@ -1,12 +1,14 @@
 # CI/CD
 
 The `Jenkinsfile` in the repository root describes the pipeline. It runs on the
-`remote-docker` agent, which is the monitoring host itself, so the image is
-rebuilt in place.
+`remote-docker` agent, which is the monitoring host itself.
 
-The pipeline builds and validates. It never deploys: the production container
-is never touched by Jenkins, and the deployment stays a manual step of
-[server-setup.md](runbooks/server-setup.md).
+The pipeline builds and validates every branch. Every `master` build that
+passes all validation stages is deployed to the running stack, see
+[ADR 0003](adr/0003-jenkins-automatic-deployment.md) and
+[Deployment](#deployment). The manual steps of
+[server-setup.md](runbooks/server-setup.md) stay for the first setup and for
+recovery.
 
 ## Pipeline stages
 
@@ -27,14 +29,78 @@ is never touched by Jenkins, and the deployment stays a manual step of
    before the images are built.
 6. Build both images into the tags `hmd621/nagios-core:ci` and
    `hmd621/thruk:ci`. The production tags `hmd621/nagios-core:4.5.14` and
-   `hmd621/thruk:3.30` are not touched, so a manual deployment never picks up
-   an image that was built by a pipeline run.
+   `hmd621/thruk:3.30` are moved only by the stage `Deploy`, after every
+   validation has passed.
 7. Validate the Nagios configuration in a throwaway container with
    `nagios -v`. The container is removed afterwards, the production container
    and its state are not affected.
+8. Deploy, `master` builds only, see [Deployment](#deployment).
 
-Every branch is built and validated, there is no deployment stage. The only
-branch condition is the Telegram configuration of stage 3.
+Every branch is built and validated. Stages 3 and 8 run for `master` only.
+
+## Deployment
+
+The stage `Deploy` puts the validated revision live. The running stack, Compose
+project `hmd621_monitoring`, keeps running from the clone
+`/home/master/HMD621_monitoring` (`DEPLOY_DIR`), the same clone that the
+runbook uses.
+
+1. **Check the clone.** The clone must be on the branch `master` and must
+   have no changes in tracked files. Otherwise the build fails and nothing is
+   changed.
+2. **Fast-forward the clone.** `git fetch` and `git merge --ff-only` to the
+   built commit. A clone that has diverged fails the build, nothing is
+   changed.
+3. **Move the production tags.** The running images are tagged
+   `hmd621/nagios-core:rollback` and `hmd621/thruk:rollback`, the validated
+   `:ci` images become `hmd621/nagios-core:4.5.14` and `hmd621/thruk:3.30`.
+   There is no second build.
+4. **Recreate the containers.** `docker compose up -d --no-build` with the
+   production tags. The Nagios container is always recreated, so a
+   configuration-only change goes live. Thruk is recreated only when its image
+   changed. Thruk loses its backend for a few seconds.
+5. **Verify.** Livestatus answers within 3 minutes, `nagios -v` in the running
+   container reports no error, Livestatus lists `rtr1.academy`, and
+   `https://10.7.99.103:4433/thruk/` answers `401`.
+6. **Roll back on failure.** When step 3, 4 or 5 fails, the clone is reset to
+   the previous commit, the `:rollback` images get the production tags back,
+   the containers are recreated, and the build fails.
+
+The Telegram build message reports `Deploy: deployed`, `not deployed` or
+`rolled back`.
+
+The rollback restores the images and the configuration, not the state of the
+core in the volume `nagios-var`. After a rollback the clone is behind
+`origin/master` until a fix is merged, the next build fast-forwards it.
+
+### When the deployment is blocked
+
+The build log names the cause:
+
+- `The clone ... is on <branch>, not on master`: switch the clone back with
+  `git -C ~/HMD621_monitoring checkout master`.
+- `The clone ... has local changes`: a file in the clone was edited by hand.
+  Move the change into a pull request, then discard it with
+  `git -C ~/HMD621_monitoring checkout -- <file>`.
+- `Not possible to fast-forward`: the clone has local commits. Inspect them
+  with `git -C ~/HMD621_monitoring log origin/master..master`.
+
+Then run the job again.
+
+### Manual rollback
+
+When a deployed revision misbehaves later, put the previous images back by
+hand:
+
+```bash
+cd ~/HMD621_monitoring/docker
+docker image tag hmd621/nagios-core:rollback hmd621/nagios-core:4.5.14
+docker image tag hmd621/thruk:rollback hmd621/thruk:3.30
+docker compose up -d --no-build --force-recreate
+```
+
+A configuration problem is fixed with a pull request, its merge deploys the
+fix.
 
 ## The validate mode of the entrypoint
 
@@ -106,14 +172,15 @@ chmod 600 /home/master/HMD621_monitoring/docker/secrets/*
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `SECRETS_DIR` | `./secrets` | Directory of the secret files that Compose reads. The pipeline sets it to the directory on the server |
-| `NAGIOS_IMAGE` | `hmd621/nagios-core:4.5.14` | Tag of the Nagios core image. The pipeline sets it to `hmd621/nagios-core:ci` |
-| `THRUK_IMAGE` | `hmd621/thruk:3.30` | Tag of the Thruk image. The pipeline sets it to `hmd621/thruk:ci` |
+| `NAGIOS_IMAGE` | `hmd621/nagios-core:4.5.14` | Tag of the Nagios core image. The pipeline builds into `hmd621/nagios-core:ci` and deploys with the default |
+| `THRUK_IMAGE` | `hmd621/thruk:3.30` | Tag of the Thruk image. The pipeline builds into `hmd621/thruk:ci` and deploys with the default |
 
 The production project name is pinned in the Compose file
 (`name: hmd621_monitoring`), so the container and the volume keep their names
 regardless of the directory the Compose file is used from. The pipeline runs
 under its own project name, `hmd621_monitoring_ci`, so the validation container
-never touches the production volume.
+never touches the production volume. Only the stage `Deploy` uses the
+production project.
 
 ## Jenkins job configuration
 
@@ -143,7 +210,8 @@ and the memory of the monitoring host, so schedule it outside the busy hours.
 The pipeline reports its own build results to Telegram. The `post` block sends
 a message after every build, for successful, failed and aborted runs alike.
 The message contains the job name, the build number, the branch, the short
-commit hash and the build result.
+commit hash, the build result and the deploy result. The answer of the
+Telegram API is discarded, it does not reach the build log.
 
 The bot token and the chat id come from the Jenkins credential store as two
 Secret text credentials:
