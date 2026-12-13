@@ -1,6 +1,6 @@
 # ADR 0004: check_nwc_health for Hardware Health
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-13
 
 ## Context
@@ -40,10 +40,13 @@ Option B, chosen by the owner.
 - The image grows by the plugin and its Perl dependencies.
 - An upgrade changes the version and the checksum in the Dockerfile and goes
   through a pull request, the pipeline validates it.
-- The check runs only on devices whose sensor MIBs were confirmed with an SNMP
-  walk. The router ISR4431 exposes none, see `docs/planned-checks.md`.
+- The check runs on the Cisco switches only. The router ISR4431 exposes no
+  sensor MIB, see `docs/planned-checks.md`.
 
 ## Open items
 
-- Confirm reachability and the sensor objects of both switches with an SNMP
-  walk before they are enabled.
+- No SNMP walk of the switches was available before the implementation. By
+  decision of the owner both switches are enabled together with the check,
+  and the first results in Thruk after the deployment serve as the
+  verification: a host DOWN means no reachability, an UNKNOWN `Hardware
+  health` means no SNMP access or no sensor MIB on the switch.

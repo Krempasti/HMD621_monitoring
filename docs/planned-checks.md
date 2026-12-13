@@ -5,8 +5,8 @@ host check for every enabled device and, for the router `rtr1.academy`,
 uptime, memory usage, CPU load and the operational status of the interfaces
 in scope.
 
-Status of the document: planning. None of the checks below is implemented
-yet. The document is adapted from the reference project
+Status of the document: planning. The status of each check is noted with
+the check, most of them are not implemented yet. The document is adapted from the reference project
 `cmr621_monitoring`, which monitors the same devices, its empirical findings
 about the devices are kept and marked as such.
 
@@ -97,11 +97,11 @@ docker compose exec nagios snmpwalk -v2c -c "$(cat secrets/snmp_community)" <add
 
 ## Checks for the Cisco switches, sw3.school and sw3.academy
 
-Both switches are in the inventory but disabled, they receive the ICMP host
-check only once they are enabled. The prerequisite for every switch check is
-therefore the ping verification from the monitoring host and the switch to
-`enabled: true`, for the interface checks the uplink interfaces have to be
-added to the inventory.
+Both switches are enabled in the inventory together with the hardware health
+check, check 3. No SNMP walk was available before, the first results after
+the deployment are the verification, see
+[ADR 0004](adr/0004-check-nwc-health.md). For the interface checks the uplink
+interfaces have to be added to the inventory.
 
 ### 1. PoE budget and per port consumption
 
@@ -139,8 +139,11 @@ added to the inventory.
   `check_nwc_health` has a hardware health mode for Cisco devices, the mode
   and the supported objects have to be confirmed per platform.
 - **State:** OK, WARNING and CRITICAL with the thresholds of the vendor.
-- **Status:** not implemented here. The reference project deployed this
-  check for the same switches, the objects work on these platforms.
+- **Status:** implemented as the service `Hardware health` of the hostgroup
+  `cisco_switches` in `nagios/conf.d/cisco-switches.cfg`, with
+  `check_nwc_health --mode=hardware-health` per
+  [ADR 0004](adr/0004-check-nwc-health.md). Alerts go to Telegram on
+  WARNING, CRITICAL and the recovery. Verification on the switches pending.
 
 ### 4. Port security violations
 

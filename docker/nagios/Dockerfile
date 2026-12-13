@@ -109,6 +109,29 @@ RUN apt-get update \
  && grep -q '^ *service_notifications_enabled *0' /usr/local/nagios/etc/objects/contacts.cfg \
  && grep -q '^ *host_notifications_enabled *0' /usr/local/nagios/etc/objects/contacts.cfg
 
+# check_nwc_health of ConSol Labs for the hardware health of the Cisco
+# switches, see docs/adr/0004-check-nwc-health.md. The release tarball bundles
+# the GLPlugin library, the tag archives on GitHub do not. perl -c compiles the
+# installed plugin with all its modules, so a missing Perl dependency fails the
+# build instead of the first check.
+ARG NWC_HEALTH_VERSION=12.10.1
+ARG NWC_HEALTH_SHA256=993a22516961571fa98d1f17804cb5824c0d872db310514b7d025b37dbe0656e
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      libfile-slurp-perl libjson-perl libjson-xs-perl libnet-snmp-perl \
+ && rm -rf /var/lib/apt/lists/* \
+ && mkdir -p /tmp/nwc && cd /tmp/nwc \
+ && wget -q "https://labs.consol.de/assets/downloads/nagios/check_nwc_health-${NWC_HEALTH_VERSION}.tar.gz" \
+ && echo "${NWC_HEALTH_SHA256}  check_nwc_health-${NWC_HEALTH_VERSION}.tar.gz" | sha256sum -c - \
+ && tar xzf "check_nwc_health-${NWC_HEALTH_VERSION}.tar.gz" \
+ && cd "check_nwc_health-${NWC_HEALTH_VERSION}" \
+ && ./configure --prefix=/usr/local/nagios --with-nagios-user=nagios --with-nagios-group=nagios --with-perl=/usr/bin/perl \
+ && make \
+ && make install \
+ && test -x /usr/local/nagios/libexec/check_nwc_health \
+ && perl -c /usr/local/nagios/libexec/check_nwc_health \
+ && rm -rf /tmp/nwc
+
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh
 COPY supervisord.conf /etc/supervisord.conf
 COPY plugins/check_cisco_mem.sh /usr/local/nagios/libexec/check_cisco_mem.sh
