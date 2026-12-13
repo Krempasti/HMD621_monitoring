@@ -139,8 +139,12 @@ COPY plugins/check_cisco_port_security.sh /usr/local/nagios/libexec/check_cisco_
 COPY plugins/notify_telegram.sh /usr/local/nagios/libexec/notify_telegram.sh
 RUN chmod 755 /usr/local/nagios/libexec/check_cisco_mem.sh /usr/local/nagios/libexec/check_cisco_port_security.sh /usr/local/nagios/libexec/notify_telegram.sh
 COPY plugins/check_ifoper_by_name.sh /usr/local/nagios/libexec/check_ifoper_by_name.sh
+COPY plugins/check_mikrotik_dhcp.sh /usr/local/nagios/libexec/check_mikrotik_dhcp.sh
 COPY plugins/check_mikrotik_health.sh /usr/local/nagios/libexec/check_mikrotik_health.sh
 COPY plugins/check_mikrotik_resource.sh /usr/local/nagios/libexec/check_mikrotik_resource.sh
+COPY plugins/check_mikrotik_uplink.sh /usr/local/nagios/libexec/check_mikrotik_uplink.sh
+COPY plugins/notify_telegram.sh /usr/local/nagios/libexec/notify_telegram.sh
+RUN chmod 755 /usr/local/nagios/libexec/check_cisco_mem.sh /usr/local/nagios/libexec/check_ifoper_by_name.sh /usr/local/nagios/libexec/check_mikrotik_dhcp.sh /usr/local/nagios/libexec/check_mikrotik_health.sh /usr/local/nagios/libexec/check_mikrotik_resource.sh /usr/local/nagios/libexec/check_mikrotik_uplink.sh /usr/local/nagios/libexec/notify_telegram.sh
 COPY plugins/check_stp_top_changes.sh /usr/local/nagios/libexec/check_stp_top_changes.sh
 COPY plugins/notify_telegram.sh /usr/local/nagios/libexec/notify_telegram.sh
 RUN chmod 755 /usr/local/nagios/libexec/check_cisco_mem.sh /usr/local/nagios/libexec/check_ifoper_by_name.sh /usr/local/nagios/libexec/check_mikrotik_health.sh /usr/local/nagios/libexec/check_mikrotik_resource.sh /usr/local/nagios/libexec/check_stp_top_changes.sh /usr/local/nagios/libexec/notify_telegram.sh

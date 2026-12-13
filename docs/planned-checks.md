@@ -269,18 +269,47 @@ devices.
 
 - **Detects:** the DHCP pool of the site is exhausted and new devices cannot
   get an address, while everything else looks healthy.
-- **Implementation:** MIKROTIK-MIB, the DHCP lease objects. RouterOS 7 does
-  not expose every DHCP detail over SNMP, the coverage has to be confirmed
-  on the device. Without a MIB object the fallback is a count of the leases
-  through the RouterOS API, which needs a different kind of plugin.
-- **State:** WARNING above a configured share of the pool size.
+- **Implementation:** MIKROTIK-MIB, `mtxrDHCPLeaseCount`
+  (`1.3.6.1.4.1.14988.1.1.6.1`, Gauge32), the number of the active leases of
+  the device. RouterOS reports no object with the size of the pool, the size is
+  a property of the RouterOS configuration, so the check takes it as an
+  argument and reports the usage in percent of it. No RouterOS API access is
+  needed, the object is enough.
+- **State:** WARNING above a configured share of the pool size, 85 percent,
+  critical 95 percent, as for the memory.
+- **Status:** implemented as the service `DHCP leases` of `gw1.academy` in
+  `nagios/conf.d/mikrotik-routers.cfg`, with the command `check_mikrotik_dhcp`
+  in `nagios/conf.d/commands-snmp.cfg` and the plugin
+  `docker/nagios/plugins/check_mikrotik_dhcp.sh`. An absent object is UNKNOWN
+  instead of OK. The open value is the size of the DHCP pool of the router:
+  the service starts with 254, the count of the usable addresses of a /24, the
+  size of the network gw1.academy shares with rtr1.academy. The first check
+  prints the actual lease count, the argument is narrowed once the pool range
+  is confirmed. A pool narrower than 254 only delays the warning.
 
 ### 5. Availability of the uplink to rtr1.academy
 
 - **Detects:** the router is reachable, but its link to the Cisco router is
   down or flapping.
-- **Implementation:** the interface status checks, once the interface is
-  defined in the inventory. No new check needed, only an inventory entry.
+- **Implementation:** the interface status check of IF-MIB, with the interface
+  identified by the local address it carries instead of its name.
+  `ipAdEntIfIndex` (`1.3.6.1.2.1.4.20.1.2`) resolves the `ifIndex` of the
+  address, `ifOperStatus` (`1.3.6.1.2.1.2.2.1.8`) gives the state, the message
+  names the interface by its `ifDescr` (`1.3.6.1.2.1.2.2.1.2`). The name of an
+  interface is a property of the RouterOS configuration, the address is the one
+  the monitoring already knows, so the check survives a rename of the port.
+- **State:** CRITICAL when the interface is not up, even though the router
+  stays reachable.
+- **Status:** implemented as the service `Uplink to rtr1.academy` of
+  `gw1.academy` in `nagios/conf.d/mikrotik-routers.cfg`, with the command
+  `check_mikrotik_uplink` in `nagios/conf.d/commands-snmp.cfg` and the plugin
+  `docker/nagios/plugins/check_mikrotik_uplink.sh`. The address is 10.5.5.1,
+  the address of the router in the network it shares with rtr1.academy, which
+  holds 10.5.5.2. When that address is configured on a bridge, the bridge stays
+  up while one member port is up; such a device needs a per port service with
+  `check_ifoper_by_name.sh` instead, as the Cisco switches have. The first
+  check prints the resolved interface, so the device reveals the name without a
+  manual walk.
 
 ## Checks for the WiFi devices
 
@@ -348,7 +377,8 @@ the wireless state is partial and has to be verified first.
 | Unexpected restart | every device | low | high | nothing |
 | CPU load | MikroTik router | low | high | the HOST-RESOURCES-MIB objects |
 | Memory usage | MikroTik router | low | high | the HOST-RESOURCES-MIB objects |
-| Uplink interfaces in the inventory | switches and router | low | high | the uplink ports are known |
+| Uplink interfaces in the inventory | switches and router | low | high | the local address of the link |
+| DHCP pool usage | MikroTik router | low | medium | the pool size of the router |
 | Board health | MikroTik devices | low | medium | the MIKROTIK-MIB objects |
 | Default route and next hop | edge router | medium | high | the routing protocol |
 | PoE budget | switches | medium | medium | not applicable, no PoE |
@@ -359,7 +389,6 @@ the wireless state is partial and has to be verified first.
 | Hardware health | Cisco devices | low | medium | confirmed on the switches by the reference |
 | STP topology changes | switches | low | medium | confirmed on the switches by the reference |
 | Port security | switches | medium | medium | port security not confirmed |
-| DHCP pool usage | MikroTik router | high | medium | the DHCP objects or the API |
 | Power supply | edge router | medium | medium | the REDUNDANCY objects |
 
 The wireless checks are the most valuable and the most uncertain at the same
