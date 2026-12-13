@@ -108,7 +108,7 @@ devices:
     kind: network
     vendor: mikrotik
     address: 10.5.5.1
-    enabled: false
+    enabled: true
     snmp_profile: network_ro
     ipam_address: 10.5.5.1
     ipam_tags: [ios, mikrotik, router, routeros-7]
