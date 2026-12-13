@@ -118,7 +118,7 @@ devices:
     kind: network
     vendor: cisco
     address: 10.7.99.6
-    enabled: false
+    enabled: true
     snmp_profile: network_ro
     ipam_address: 10.7.99.6
     ipam_tags: [cisco, ios, switch]
@@ -128,7 +128,7 @@ devices:
     kind: network
     vendor: cisco
     address: 10.7.99.5
-    enabled: false
+    enabled: true
     snmp_profile: network_ro
     ipam_address: 10.7.99.5
     ipam_tags: [cisco, ios, switch]
