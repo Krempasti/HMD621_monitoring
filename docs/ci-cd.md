@@ -12,15 +12,20 @@ is never touched by Jenkins, and the deployment stays a manual step of
 
 1. Checkout the repository on the agent.
 2. Verify the agent: Docker and Docker Compose are installed, the secret
-   directory with both files exists, and curl is available for the Telegram
-   notification.
+   directory with both files exists, curl is available for the Telegram
+   notification, and python3 with PyYAML is available for the inventory
+   check.
 3. Validate the Compose file with `docker compose config -q`. The quiet flag
    keeps the resolved values out of the build log.
-4. Build both images into the tags `hmd621/nagios-core:ci` and
+4. Check that `nagios/conf.d/network-devices.cfg` matches
+   `nagios/inventory/devices.yml` with `scripts/render_devices.py --check`.
+   A hand edit of the generated file or a forgotten render fails the build
+   before the images are built.
+5. Build both images into the tags `hmd621/nagios-core:ci` and
    `hmd621/thruk:ci`. The production tags `hmd621/nagios-core:4.5.14` and
    `hmd621/thruk:3.30` are not touched, so a manual deployment never picks up
    an image that was built by a pipeline run.
-5. Validate the Nagios configuration in a throwaway container with
+6. Validate the Nagios configuration in a throwaway container with
    `nagios -v`. The container is removed afterwards, the production container
    and its state are not affected.
 

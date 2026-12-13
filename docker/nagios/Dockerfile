@@ -80,6 +80,7 @@ RUN cd /tmp/build \
  && ./configure --disable-dependency-tracking \
  && make -j"$(nproc)" \
  && install -m 0755 src/livestatus.o /usr/local/nagios/libexec/livestatus.o \
+ && install -m 0755 src/unixcat /usr/local/nagios/libexec/unixcat \
  && echo "broker_module=/usr/local/nagios/libexec/livestatus.o /run/livestatus/live.sock" >> /usr/local/nagios/etc/nagios.cfg \
  && rm -rf /tmp/build
 
