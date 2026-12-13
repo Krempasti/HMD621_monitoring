@@ -48,8 +48,12 @@ chmod 700 secrets
 umask 077
 printf '%s' '<NAGIOS_ADMIN_PASSWORD>' > secrets/nagios_admin_password
 printf '%s' '<SNMP_RO_COMMUNITY>'    > secrets/snmp_community
-chmod 600 secrets/nagios_admin_password secrets/snmp_community
+printf '%s' '<TELEGRAM_BOT_TOKEN>'    > secrets/telegram_bot_token
+printf '%s' '<TELEGRAM_CHAT_ID>'      > secrets/telegram_chat_id
+chmod 600 secrets/nagios_admin_password secrets/snmp_community secrets/telegram_bot_token secrets/telegram_chat_id
 ```
+
+The two Telegram files carry the bot token and the chat id of the monitoring alerts, see [notifications.md](../notifications.md). All four files must exist, otherwise Compose refuses to start. Empty Telegram files disable the alerts.
 
 Each file holds only the exact value on one line, without quotes and without a `KEY=` prefix. The directory is ignored by Git and must stay on the server. The SNMP community accepts letters, digits, periods, underscores, and hyphens. The format is documented in [secrets/README.md](../../docker/secrets/README.md).
 
