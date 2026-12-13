@@ -11,7 +11,8 @@
 //   * the secret files stay on the server, outside the Jenkins workspace, and
 //     the pipeline only checks that they exist. It never reads the values;
 //   * the only secrets in the Jenkins credential store are the Telegram token
-//     and the chat id of the build notification.
+//     and the chat id. They feed the build notification, and master builds
+//     write them to secrets/.env for the monitoring alerts of the core.
 
 pipeline {
   agent { label 'remote-docker' }
@@ -61,15 +62,52 @@ pipeline {
         sh "test -d '${SECRETS_DIR}'"
         sh "test -f '${SECRETS_DIR}/nagios_admin_password'"
         sh "test -f '${SECRETS_DIR}/snmp_community'"
-        // The Telegram alerts of the core. Compose refuses to start without
-        // the files, the values themselves may be empty.
-        sh "test -f '${SECRETS_DIR}/telegram_bot_token'"
-        sh "test -f '${SECRETS_DIR}/telegram_chat_id'"
+        // The monitoring alerts read secrets/.env, which the next stage writes
+        // from the Jenkins credentials. A missing file only disables the
+        // alerts, so it never blocks the build.
+        sh "test -f '${SECRETS_DIR}/.env' || echo 'WARNING: ${SECRETS_DIR}/.env is missing, the monitoring Telegram alerts are disabled'"
         // curl runs on the agent host for the Telegram notification below. The
         // notification is optional, so a missing curl must not block the build.
         sh 'command -v curl || echo "curl is missing on the agent, the Telegram notification will fail"'
         // render_devices.py runs on the agent host and needs PyYAML.
         sh '''python3 -c 'import yaml' || { echo "python3 with PyYAML (package python3-yaml) is missing on the agent" >&2; exit 1; }'''
+      }
+    }
+
+    // The monitoring alerts take the bot token and the chat id from the
+    // Jenkins credentials, the same ones as the build notification. The stage
+    // writes them to secrets/.env on the monitoring host, see
+    // docs/notifications.md. Only master builds write the file. A failure only
+    // warns: a missing file disables the alerts, it never blocks the build.
+    stage('Write the Telegram configuration') {
+      when { expression { (env.BRANCH_NAME ?: env.GIT_BRANCH ?: '') ==~ /(origin\/)?master/ } }
+      steps {
+        script {
+          try {
+            withCredentials([
+              string(credentialsId: 'TELEGRAM_TOKEN_MD621', variable: 'TELEGRAM_TOKEN_MD621'),
+              string(credentialsId: 'CHAT_ID_MD621', variable: 'TELEGRAM_CHAT_ID_MD621')
+            ]) {
+              // The values never reach the command trace: set +x before they
+              // are used, printf is a shell builtin, the file is written with
+              // mode 0600 and replaced atomically.
+              sh(label: 'Write secrets/.env from the Jenkins credentials', script: '''
+                set +x
+                set -eu
+                umask 077
+                env_file="$SECRETS_DIR/.env"
+                tmp_file="$(mktemp "$env_file.XXXXXX")"
+                printf 'TELEGRAM_TOKEN_MD621=%s\\nTELEGRAM_CHAT_ID_MD621=%s\\n' \
+                  "$TELEGRAM_TOKEN_MD621" "$TELEGRAM_CHAT_ID_MD621" > "$tmp_file"
+                chmod 600 "$tmp_file"
+                mv "$tmp_file" "$env_file"
+                echo "Wrote $env_file"
+              ''')
+            }
+          } catch (err) {
+            echo "WARNING: could not write ${SECRETS_DIR}/.env, the monitoring Telegram alerts stay disabled: ${err}"
+          }
+        }
       }
     }
 

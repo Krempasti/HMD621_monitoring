@@ -44,7 +44,7 @@ Time: Sun Dec 13 10:15:00 EET 2026
 | Contact | `nagios/conf.d/notifications.cfg` | The contact `telegram`, a member of the group `admins`, which is the contact group of every host |
 | Commands | `nagios/conf.d/notifications.cfg` | `notify-host-by-telegram` and `notify-service-by-telegram` call the script with plain macros |
 | Script | `docker/nagios/plugins/notify_telegram.sh` | Builds the message and posts it with curl |
-| Secrets | `docker/secrets/telegram_bot_token`, `docker/secrets/telegram_chat_id` | The bot token and the chat id |
+| Secrets | Jenkins credentials `TELEGRAM_TOKEN_MD621`, `CHAT_ID_MD621` | The bot token and the chat id, written by the pipeline to `docker/secrets/.env` |
 
 The contact `nagiosadmin` of the sample configuration notifies by email, and
 the image has no mail binary. Its notifications are disabled in the
@@ -52,32 +52,46 @@ the image has no mail binary. Its notifications are disabled in the
 
 ## Secret handling
 
-- The token and the chat id are Docker secrets. They never appear in the
-  repository, the Compose file, the environment or the command line.
-- The entrypoint copies them at every start into
+The Jenkins credential store is the source of the bot token and the chat id,
+the same Secret text credentials that send the build notifications:
+
+| Jenkins credential ID | Pipeline variable | Key in `docker/secrets/.env` |
+|---|---|---|
+| `TELEGRAM_TOKEN_MD621` | `TELEGRAM_TOKEN_MD621` | `TELEGRAM_TOKEN_MD621` |
+| `CHAT_ID_MD621` | `TELEGRAM_CHAT_ID_MD621` | `TELEGRAM_CHAT_ID_MD621` |
+
+- Every build of `master` runs the stage `Write the Telegram configuration`.
+  It writes both values to `docker/secrets/.env` on the monitoring host, with
+  mode 0600, replaced atomically. The values never reach the build log.
+- Nobody creates or edits the file by hand. Git ignores it.
+- Compose mounts the secrets directory read-only at `/run/hmd621-secrets`.
+- The entrypoint copies the values at every start into
   `/usr/local/nagios/etc/telegram.conf`, owned by `root:nagios` with mode
-  0640. The script runs as the `nagios` user and cannot read `/run/secrets`.
+  0640. The script runs as the `nagios` user and cannot read the mounted file.
 - The script passes the request URL, which contains the token, to curl in a
   private config file with mode 0600, so the token does not show up in the
   process list. The file is removed when the script ends.
-- Empty secret files disable the alerts. The core still starts and the
-  entrypoint logs `The Telegram secrets are missing or empty`.
+- A missing `.env` or empty values disable the alerts. The core still starts,
+  the entrypoint logs `The Telegram values in /run/hmd621-secrets/.env are
+  missing or empty`, and the pipeline only warns.
 
 ## Setup on the server
 
-Create the secret files, see section 4 of
-[server-setup.md](runbooks/server-setup.md):
+1. Check that the Jenkins credentials `TELEGRAM_TOKEN_MD621` and
+   `CHAT_ID_MD621` exist. The bot has to be a member of the chat, a group chat
+   id starts with `-`.
+2. Run a build of `master` in Jenkins. The log shows
+   `Wrote /home/master/HMD621_monitoring/docker/secrets/.env`.
+3. Deploy, so the entrypoint reads the file:
 
 ```bash
-cd ~/HMD621_monitoring/docker
-umask 077
-printf '%s' '<TELEGRAM_BOT_TOKEN>' > secrets/telegram_bot_token
-printf '%s' '<TELEGRAM_CHAT_ID>'   > secrets/telegram_chat_id
-chmod 600 secrets/telegram_bot_token secrets/telegram_chat_id
+cd ~/HMD621_monitoring && git pull
+cd docker
 docker compose up -d --build nagios
+docker compose logs --tail=50 nagios | grep -i telegram
 ```
 
-The bot has to be a member of the chat. A group chat id starts with `-`.
+No line `The Telegram values ... are missing or empty` means the alerts are on.
 
 Send a test message:
 
@@ -93,21 +107,25 @@ chat id.
 ## Troubleshooting
 
 ```bash
+ls -l ~/HMD621_monitoring/docker/secrets/.env
 docker compose logs nagios | grep -i -E 'telegram|NOTIFICATION'
 docker compose exec nagios ls -l /usr/local/nagios/etc/telegram.conf
 ```
 
+- No `.env` on the host: the stage `Write the Telegram configuration` did not
+  run or failed, see its warning in the build log. It runs for `master` only.
 - `SERVICE NOTIFICATION: telegram;...` in the log: the core sent the alert.
 - `notify_telegram: ... notification skipped`: the configuration file is
-  missing or empty, check the secret files and recreate the container.
+  missing or empty, check `.env` and restart the container.
 - No notification line at all: the state is still soft, the object is
   acknowledged or in a downtime, or the notifications were disabled in Thruk.
 
 ## Rotation
 
-Write the new value into the secret file, then recreate the container:
+Update the two credentials in Jenkins, run a build of `master`, then restart
+the core so the entrypoint reads the new values:
 
 ```bash
 cd ~/HMD621_monitoring/docker
-docker compose up -d --force-recreate nagios
+docker compose restart nagios
 ```

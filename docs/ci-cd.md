@@ -12,25 +12,29 @@ is never touched by Jenkins, and the deployment stays a manual step of
 
 1. Checkout the repository on the agent.
 2. Verify the agent: Docker and Docker Compose are installed, the secret
-   directory with all four files exists, curl is available for the Telegram
+   directory with both files exists, curl is available for the Telegram
    notification, and python3 with PyYAML is available for the inventory
-   check.
-3. Validate the Compose file with `docker compose config -q`. The quiet flag
+   check. A missing `secrets/.env` only prints a warning.
+3. Write the Telegram configuration, `master` builds only: the bot token and
+   the chat id of the Jenkins credentials go to `secrets/.env` on the
+   monitoring host for the monitoring alerts, see
+   [notifications.md](notifications.md). A failure only warns.
+4. Validate the Compose file with `docker compose config -q`. The quiet flag
    keeps the resolved values out of the build log.
-4. Check that `nagios/conf.d/network-devices.cfg` matches
+5. Check that `nagios/conf.d/network-devices.cfg` matches
    `nagios/inventory/devices.yml` with `scripts/render_devices.py --check`.
    A hand edit of the generated file or a forgotten render fails the build
    before the images are built.
-5. Build both images into the tags `hmd621/nagios-core:ci` and
+6. Build both images into the tags `hmd621/nagios-core:ci` and
    `hmd621/thruk:ci`. The production tags `hmd621/nagios-core:4.5.14` and
    `hmd621/thruk:3.30` are not touched, so a manual deployment never picks up
    an image that was built by a pipeline run.
-6. Validate the Nagios configuration in a throwaway container with
+7. Validate the Nagios configuration in a throwaway container with
    `nagios -v`. The container is removed afterwards, the production container
    and its state are not affected.
 
-Every branch is built and validated, there is no deployment stage and no
-branch condition.
+Every branch is built and validated, there is no deployment stage. The only
+branch condition is the Telegram configuration of stage 3.
 
 ## The validate mode of the entrypoint
 
@@ -67,10 +71,11 @@ secret, see `docker/secrets/README.md`:
 | --- | --- |
 | `nagios_admin_password` | the Nagios web interface password |
 | `snmp_community` | the SNMPv2c read-only community of the router |
-| `telegram_bot_token` | the bot token of the monitoring alerts, see [notifications.md](notifications.md) |
-| `telegram_chat_id` | the chat id of the monitoring alerts |
+| `.env` | the Telegram bot token and chat id of the monitoring alerts, written by the pipeline |
 
-The `Verify agent` stage checks that the directory and all four files exist. The
+The `Verify agent` stage checks that the directory and the first two files
+exist. The pipeline never reads them. `.env` is not created by hand: the stage
+`Write the Telegram configuration` writes it from the Jenkins credentials. The
 Compose file resolves the directory from `SECRETS_DIR`:
 
 ```yaml
@@ -85,7 +90,8 @@ The values reach the container as read-only files in `/run/secrets`, never as
 environment variables, so `docker inspect` does not show them.
 
 The only secrets in the Jenkins credential store are the Telegram token and the
-chat id of the build notification, see
+chat id. They feed the build notification, and `master` builds write them to
+`secrets/.env` for the monitoring alerts, see
 [Telegram build notifications](#telegram-build-notifications).
 
 The secret files must be readable by the deployment administrator only:
@@ -159,9 +165,11 @@ to a temporary file with mode 0600 and handed to curl through `--config`; the
 file is removed when the step ends, also when the request fails.
 
 These notifications are about the build, not about the monitored devices. The
-monitoring alerts are sent by the Nagios core itself, with their own secret
-files, see [notifications.md](notifications.md). The same bot and chat may be
-used for both.
+monitoring alerts are sent by the Nagios core itself, with the same bot and
+chat: the stage `Write the Telegram configuration` writes both credentials to
+`secrets/.env` with mode 0600, replaced atomically, with the command trace
+switched off, so the values never reach the build log. A failure of the stage
+only warns, see [notifications.md](notifications.md).
 
 ## Reproducing the pipeline on the server
 
