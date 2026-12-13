@@ -58,18 +58,19 @@ printf '$USER1$=/usr/local/nagios/libexec\n$USER5$=%s\n' "$SNMP_RO_COMMUNITY" > 
 chown root:nagios "$RESOURCE_FILE"
 chmod 640 "$RESOURCE_FILE"
 
-# The Telegram alerts, see docs/notifications.md. The notification script runs
-# as the nagios user and cannot read /run/secrets, so the values are copied
-# into a file that only root and the nagios group can read. Missing or empty
+# The Telegram alerts, see docs/notifications.md. The Jenkins pipeline writes
+# the bot token and the chat id from its credentials into the .env file of the
+# secrets directory, which is mounted read-only. The notification script runs
+# as the nagios user and cannot read that file, so the values are copied into
+# a file that only root and the nagios group can read. A missing file or empty
 # values disable the alerts, the core still starts.
+TELEGRAM_ENV=/run/hmd621-secrets/.env
 TELEGRAM_CONF=/usr/local/nagios/etc/telegram.conf
 TELEGRAM_BOT_TOKEN=""
 TELEGRAM_CHAT_ID=""
-if [ -f /run/secrets/telegram_bot_token ]; then
-  TELEGRAM_BOT_TOKEN="$(cat /run/secrets/telegram_bot_token)"
-fi
-if [ -f /run/secrets/telegram_chat_id ]; then
-  TELEGRAM_CHAT_ID="$(cat /run/secrets/telegram_chat_id)"
+if [ -f "$TELEGRAM_ENV" ]; then
+  TELEGRAM_BOT_TOKEN="$(sed -n 's/^TELEGRAM_TOKEN_MD621=//p' "$TELEGRAM_ENV" | tr -d '\r' | head -n 1)"
+  TELEGRAM_CHAT_ID="$(sed -n 's/^TELEGRAM_CHAT_ID_MD621=//p' "$TELEGRAM_ENV" | tr -d '\r' | head -n 1)"
 fi
 if [ -n "$TELEGRAM_BOT_TOKEN" ] && [ -n "$TELEGRAM_CHAT_ID" ]; then
   ( umask 077; printf 'TELEGRAM_BOT_TOKEN=%s\nTELEGRAM_CHAT_ID=%s\n' "$TELEGRAM_BOT_TOKEN" "$TELEGRAM_CHAT_ID" > "$TELEGRAM_CONF" )
@@ -77,7 +78,7 @@ if [ -n "$TELEGRAM_BOT_TOKEN" ] && [ -n "$TELEGRAM_CHAT_ID" ]; then
   chmod 640 "$TELEGRAM_CONF"
 else
   rm -f "$TELEGRAM_CONF"
-  echo "The Telegram secrets are missing or empty, the alerts are disabled" >&2
+  echo "The Telegram values in $TELEGRAM_ENV are missing or empty, the alerts are disabled" >&2
 fi
 unset TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID
 

@@ -20,9 +20,6 @@ services:
     secrets:
       - nagios_admin_password
       - snmp_community
-      # The Telegram alerts of the core, see docs/notifications.md.
-      - telegram_bot_token
-      - telegram_chat_id
     volumes:
       # The object configuration is bind mounted from the clone on the server.
       # The entrypoint normalizes the file modes, so the mount is writable for
@@ -33,6 +30,14 @@ services:
       # volume, Thruk reads it from there, see ADR 0002.
       - livestatus:/run/livestatus
       - nagios-var:/usr/local/nagios/var
+      # The Telegram alerts read the .env file of the secrets directory, which
+      # the Jenkins pipeline writes from its credentials, see
+      # docs/notifications.md. A missing file only disables the alerts. The
+      # explicit bind type keeps the path from being read as a named volume.
+      - type: bind
+        source: ${SECRETS_DIR:-./secrets}
+        target: /run/hmd621-secrets
+        read_only: true
 
   thruk:
     build: ./thruk
@@ -64,7 +69,3 @@ secrets:
     file: ${SECRETS_DIR:-./secrets}/nagios_admin_password
   snmp_community:
     file: ${SECRETS_DIR:-./secrets}/snmp_community
-  telegram_bot_token:
-    file: ${SECRETS_DIR:-./secrets}/telegram_bot_token
-  telegram_chat_id:
-    file: ${SECRETS_DIR:-./secrets}/telegram_chat_id
