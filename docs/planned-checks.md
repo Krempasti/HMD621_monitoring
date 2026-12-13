@@ -196,19 +196,37 @@ devices.
 
 - **Detects:** an overloaded router. The routing, the firewall and the
   connection tracking of the whole site share one CPU.
-- **Implementation:** MIKROTIK-MIB, the processor load object. The root of
-  the MIB is `1.3.6.1.4.1.14988`, the leaf for the CPU load has to be read
-  from the device.
+- **Implementation:** HOST-RESOURCES-MIB, `hrProcessorLoad`
+  (`1.3.6.1.2.1.25.3.3.1.2`), one row per processor. RouterOS 7 does not
+  expose the processor load as a MIKROTIK-MIB scalar, the standard MIB is the
+  source. The row indexes are read from the device, the plugin discovers them
+  at check time.
 - **State:** the same thresholds as the Cisco devices, warning 80, critical
-  95, sustained.
+  95, sustained. The CPU service of `rtr1.academy` uses warning 80 and
+  critical 90, see `cisco-isr4431.cfg`; the two numbers are not the same.
+- **Status:** implemented as the service `CPU load` of `gw1.academy` in
+  `nagios/conf.d/mikrotik-routers.cfg`, with the command `check_mikrotik_cpu`
+  in `nagios/conf.d/commands-snmp.cfg` and the plugin
+  `docker/nagios/plugins/check_mikrotik_resource.sh`. The highest processor of
+  the device decides the state, so a saturated core is not hidden by the idle
+  ones. A sustained condition is reported after `max_check_attempts` of the
+  generic-service template, as for every other service.
 
 ### 2. Memory usage
 
 - **Detects:** memory pressure on the router, a classic cause for a crash of
   RouterOS under load.
-- **Implementation:** MIKROTIK-MIB, the memory objects. The used and the free
-  memory have to be read from the device.
-- **State:** the same thresholds as the Cisco devices.
+- **Implementation:** HOST-RESOURCES-MIB, `hrStorageTable`
+  (`1.3.6.1.2.1.25.2.3.1`), the row whose `hrStorageDescr` is `main memory`.
+  `hrStorageUsed` and `hrStorageSize` give the usage. RouterOS 7 does not
+  expose the memory as MIKROTIK-MIB objects, the standard MIB is the source.
+- **State:** the same thresholds as the Cisco devices, warning 85, critical
+  95 percent.
+- **Status:** implemented as the service `Memory` of `gw1.academy` in
+  `nagios/conf.d/mikrotik-routers.cfg`, with the command
+  `check_mikrotik_memory` in `nagios/conf.d/commands-snmp.cfg` and the same
+  plugin as the CPU check. The row is found by its description, so the
+  `hrStorageIndex` of the board does not matter.
 
 ### 3. Board health, temperature and voltage
 
@@ -309,8 +327,8 @@ the wireless state is partial and has to be verified first.
 | Check | Device class | Effort | Value | Depends on |
 | --- | --- | --- | --- | --- |
 | Unexpected restart | every device | low | high | nothing |
-| CPU load | MikroTik router | low | high | the MIKROTIK-MIB objects |
-| Memory usage | MikroTik router | low | high | the MIKROTIK-MIB objects |
+| CPU load | MikroTik router | low | high | the HOST-RESOURCES-MIB objects |
+| Memory usage | MikroTik router | low | high | the HOST-RESOURCES-MIB objects |
 | Uplink interfaces in the inventory | switches and router | low | high | the uplink ports are known |
 | Board health | MikroTik devices | low | medium | the MIKROTIK-MIB objects |
 | Default route and next hop | edge router | medium | high | the routing protocol |
