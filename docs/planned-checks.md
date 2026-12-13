@@ -205,6 +205,16 @@ devices.
   the voltage depend on the board model, the objects have to be read from the
   device.
 - **State:** the thresholds of the vendor for the board model.
+- **Status:** implemented for `gw1.academy` as the service `Board health` in
+  `nagios/conf.d/mikrotik-routers.cfg`, with the command
+  `check_mikrotik_health` in `nagios/conf.d/commands-snmp.cfg` and the plugin
+  `docker/nagios/plugins/check_mikrotik_health.sh`. The plugin reads the
+  temperature sensors and the supply voltage of `mtxrHealth`, scales the
+  deci-units and reports an absent object as UNKNOWN instead of OK. Warning
+  65 C is the vendor default of `fan-full-speed-temp`, critical 70 C and the
+  input range 12-57 V come from the datasheet of the board model. The first
+  check after the deployment confirms the sensors that the board exposes, the
+  other MikroTik devices follow with their own entry.
 
 ### 4. DHCP pool usage
 
