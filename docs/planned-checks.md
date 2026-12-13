@@ -122,15 +122,26 @@ to be confirmed before they are added either.
 
 - **Detects:** an unstable switching fabric, a loop or a flapping port. The
   switch stays reachable, the topology changes do not.
-- **Implementation:** BRIDGE-MIB, `dot1dStpTopChanges` as a delta over the
-  check interval, per VLAN through the `community@vlan` syntax of the SNMP
-  tools.
+- **Implementation:** BRIDGE-MIB, `dot1dStpTopChanges`
+  (`1.3.6.1.2.1.17.2.4.0`) as a delta over the check interval, per VLAN
+  through the `community@vlan` syntax of the SNMP tools. The wrapper
+  `check_stp_top_changes.sh` keeps the previous counter value and its
+  timestamp in a state file in the `nagios-var` volume and reports the
+  delta normalized to changes per 5 minutes. The first check after a
+  state loss, and the first check after the counter was reset by a
+  device restart, only stores the baseline and reports UNKNOWN.
 - **State:** WARNING above a configured rate over an interval, CRITICAL on a
   sustained rate.
-- **Open:** the rate has to be calibrated with a baseline first.
-- **Status:** not implemented here. The reference project deployed this
-  check for the same switches with starting thresholds, the objects work on
-  these platforms.
+- **Open:** the rate has to be calibrated with a baseline first. Which
+  VLANs beside the default context (0) are worth a service of their own
+  is part of that baseline.
+- **Status:** implemented as the service `STP topology changes` of the
+  hostgroup `cisco_switches` in `nagios/conf.d/cisco-switches.cfg`, in the
+  default VLAN context, with the starting thresholds WARNING from 5 and
+  CRITICAL from 20 changes per 5 minutes. Alerts go to Telegram on
+  WARNING, CRITICAL and the recovery. Verification on the switches
+  pending, as for check 3 the first results after the deployment are the
+  verification and the baseline for the thresholds.
 
 ### 3. Hardware health, temperature, fans and power supplies
 
