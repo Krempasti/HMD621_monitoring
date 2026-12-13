@@ -25,7 +25,7 @@ The phase 1 stack is defined in `docs/adr/0001-monitoring-stack.md`. Treat that 
 - The server also runs containers this project does not own: a container named `nagios` (image `macnaer/nagios`) and a LibreNMS stack with an SNMP trap receiver on UDP 162. Do not stop, remove, or reconfigure them.
 - The user runs all commands on the server and sends the output back. The agent has no direct access to the server.
 - The agent works in the user's local clone of this repository.
-- A Jenkins agent with the label `remote-docker` runs on the monitoring host. It builds the image and validates the object configuration. It never deploys. See `docs/ci-cd.md`.
+- A Jenkins agent with the label `remote-docker` runs on the monitoring host. It builds the images, validates the object configuration, and deploys every `master` build that passes. See `docs/ci-cd.md` and `docs/adr/0003-jenkins-automatic-deployment.md`.
 
 ## Role
 
@@ -54,7 +54,7 @@ Help plan architecture, technology choices, and technical details. Write code, c
 - Commit messages are in English, in the imperative mood, and describe the change.
 - Do not force-push, delete branches, or close pull requests without explicit approval.
 - The user merges pull requests. Do not merge them.
-- The user pulls merged changes with `git pull` and runs them on the server. Put runbooks and deployment steps in the repository so they can be followed without questions.
+- Jenkins deploys merged changes to the server. The user runs the remaining manual steps (first setup, recovery, checks) on the server. Put runbooks and deployment steps in the repository so they can be followed without questions.
 - Before starting new work, switch to `master` and fast-forward it: `git checkout master`, then `git pull --ff-only origin master`.
 - Standing approval: after the user confirms that a pull request was merged, the agent may run the sync above without asking again. Other Git actions still require approval.
 - Repository files use LF line endings. Windows checkouts may show CRLF (`core.autocrlf`), but committed files must be LF. Shell scripts must be LF because they run in Linux containers.
@@ -72,7 +72,7 @@ Create and maintain skills according to the Agent Skills specification at https:
 ## Architecture
 
 - Do not change the phase 1 stack without a new ADR that the user approves.
-- Deferred items: LibreNMS, SNMP traps, Telegram notifications, Hikvision cameras, and Linux servers.
+- Deferred items: LibreNMS, SNMP traps, Hikvision cameras, and Linux servers.
 - When a choice is needed, present 2 to 3 options with trade-offs, recommend one, and wait for approval.
 - State assumptions explicitly. Ask questions when requirements are missing.
 - Design for scale: use sensible polling intervals, timeouts, and retries so devices are not overloaded.
@@ -100,16 +100,17 @@ Create and maintain skills according to the Agent Skills specification at https:
 - The container is named `hmd621-nagios`. The Compose service name is `nagios`. The Thruk container is named `hmd621-thruk`, its service name is `thruk`.
 - The core loads the Livestatus module from `nagios.cfg` (`broker_module=/usr/local/nagios/libexec/livestatus.o /run/livestatus/live.sock`). The socket is the only interface between the core and Thruk, there is no TCP listener for Livestatus.
 - Macros: `$USER1$` is the plugin directory. `$USER5$` is the SNMP read-only community, written by the entrypoint from the secret file `docker/secrets/snmp_community`. Never put community strings in `.cfg` files or in the repository.
-- Notifications stay disabled until Telegram is implemented.
+- Notifications go to Telegram, see `docs/notifications.md`. Services use the template `notified-service` (WARNING, CRITICAL, recovery), host templates notify on DOWN, UNREACHABLE and the recovery, and the contact `telegram` in the group `admins` receives them. The bot token and the chat id come from the Jenkins credentials `TELEGRAM_TOKEN_MD621` and `CHAT_ID_MD621`; every `master` build writes them to `docker/secrets/.env`, which is mounted read-only into the Nagios container. Never ask the user to create that file by hand, and never put the values in `.cfg` files, macros, or command lines.
 - Phase 1 thresholds: CPU warning 80%, critical 90%. Memory warning 85%, critical 95%. Check interval 5 minutes.
 
 ## Continuous integration
 
-- The `Jenkinsfile` builds the images and validates the object configuration. It never deploys and never touches the production containers.
+- The `Jenkinsfile` builds the images and validates the object configuration for every branch. Every `master` build that passes is deployed by the stage `Deploy`: it fast-forwards the clone `/home/master/HMD621_monitoring` to the built commit, moves the production tags to the validated `:ci` images, recreates the containers, verifies the deployment, and rolls back on failure. See `docs/adr/0003-jenkins-automatic-deployment.md`.
+- Never ask the user to edit files in the clone on the server by hand: a changed tracked file blocks the deployment. Every change goes through a pull request.
 - Every change to `nagios/conf.d/*.cfg` has to pass `nagios -v`. The pipeline runs it in a throwaway container with `docker compose run --rm --no-deps nagios validate`.
-- The pipeline takes the secrets from the files in `docker/secrets/` on the monitoring host, outside the Jenkins workspace, and only checks that they exist. It never reads the values. The Compose file resolves the directory from `${SECRETS_DIR:-./secrets}`. The only secrets in the Jenkins credential store are the Telegram token and the chat id of the build notification. Never write a secret value into the `Jenkinsfile`, the Compose file, or the repository.
-- The pipeline runs Compose under its own project name, `hmd621_monitoring_ci`, so the validation container never touches the volume of the production project.
-- The pipeline builds into the tag `hmd621/nagios-core:ci`. The production tag `hmd621/nagios-core:4.5.14` stays untouched.
+- The pipeline takes the secrets from the files in `docker/secrets/` on the monitoring host, outside the Jenkins workspace, and only checks that they exist. It never reads the values. The Compose file resolves the directory from `${SECRETS_DIR:-./secrets}`. The only secrets in the Jenkins credential store are the Telegram token and the chat id; they feed the build notification, and `master` builds write them to `docker/secrets/.env` for the monitoring alerts. Never write a secret value into the `Jenkinsfile`, the Compose file, or the repository.
+- The validation runs Compose under its own project name, `hmd621_monitoring_ci`, so the validation container never touches the volume of the production project. Only the stage `Deploy` uses the production project `hmd621_monitoring`.
+- The pipeline builds into the tags `hmd621/nagios-core:ci` and `hmd621/thruk:ci`. Only the stage `Deploy` moves the production tags `hmd621/nagios-core:4.5.14` and `hmd621/thruk:3.30`, and keeps the previous images as `:rollback`.
 - Compose variables: `SECRETS_DIR` points to the secret files, `NAGIOS_IMAGE` to the image tag. A manual deployment uses the defaults, `./secrets` and `hmd621/nagios-core:4.5.14`.
 - Details and the Jenkins job setup are in `docs/ci-cd.md`.
 

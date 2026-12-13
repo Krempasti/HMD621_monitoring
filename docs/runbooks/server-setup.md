@@ -51,6 +51,8 @@ printf '%s' '<SNMP_RO_COMMUNITY>'    > secrets/snmp_community
 chmod 600 secrets/nagios_admin_password secrets/snmp_community
 ```
 
+The Telegram bot token and chat id of the monitoring alerts are not created here. Every `master` build of the Jenkins pipeline writes them from the Jenkins credentials to `secrets/.env`, see [notifications.md](../notifications.md). Without the file the alerts are disabled, everything else works.
+
 Each file holds only the exact value on one line, without quotes and without a `KEY=` prefix. The directory is ignored by Git and must stay on the server. The SNMP community accepts letters, digits, periods, underscores, and hyphens. The format is documented in [secrets/README.md](../../docker/secrets/README.md).
 
 The remaining settings have defaults in the Compose file: `TZ` (`Europe/Kyiv`), `CERT_IP` (`10.7.99.103`), `NAGIOS_ADMIN_USER` (`nagiosadmin`). Override them in the `environment` of the Compose file if needed.
@@ -94,6 +96,14 @@ docker compose exec nagios ls -l /run/livestatus/
 
 Expected: a line `livestatus: ... opened UNIX socket at /run/livestatus/live.sock` in the log, and the socket with mode `0660` owned by `nagios:nagios`. Thruk reports the backend `Nagios` as up on its home page. If the core logs `Error: Could not load module`, the Livestatus module does not match the core, see the fallback in [ADR 0002](../adr/0002-thruk-livestatus.md).
 
+List the hosts the core reports through Livestatus:
+
+```bash
+docker compose exec nagios sh -c "printf 'GET hosts\nColumns: name state\n\n' | /usr/local/nagios/libexec/unixcat /run/livestatus/live.sock"
+```
+
+Expected: one line per host of the inventory, for example `rtr1.academy;0` when the router is up.
+
 ## 6a. Check SNMP access to the router
 
 ```bash
@@ -106,6 +116,10 @@ Both commands must return `OK`. If the first one times out, check the router ACL
 
 ## Updates
 
+Jenkins deploys every merge into `master`, see [Deployment in ci-cd.md](../ci-cd.md#deployment). Do not edit files in the clone by hand: a changed tracked file blocks the next deployment.
+
+Without Jenkins, for example during a Jenkins outage, deploy by hand:
+
 ```bash
 cd ~/HMD621_monitoring
 git pull
@@ -115,7 +129,7 @@ docker compose up -d --build
 
 ## Configuration changes
 
-After pulling changes to `nagios/conf.d/`, validate first and restart only if validation passes:
+Jenkins validates and deploys configuration changes. After a manual `git pull` of changes to `nagios/conf.d/`, validate first and restart only if validation passes:
 
 ```bash
 docker compose exec nagios /usr/local/nagios/bin/nagios -v /usr/local/nagios/etc/nagios.cfg
@@ -142,7 +156,7 @@ The generated file `nagios/conf.d/network-devices.cfg` is never edited by hand.
 
 ## Continuous integration
 
-A Jenkins pipeline builds the images and validates the object configuration. It never deploys, so the steps in this runbook stay the way to deploy.
+A Jenkins pipeline builds the images, validates the object configuration and deploys every `master` build that passes, see [ADR 0003](../adr/0003-jenkins-automatic-deployment.md). The steps in this runbook stay for the first setup, for recovery and for a Jenkins outage.
 
 The pipeline needs the same checks without touching the running container. It uses its own Compose project, `hmd621_monitoring_ci`, so the validation container never touches the production volume. The build stage builds both images, the Nagios core and Thruk:
 

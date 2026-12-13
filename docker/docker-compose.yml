@@ -30,6 +30,14 @@ services:
       # volume, Thruk reads it from there, see ADR 0002.
       - livestatus:/run/livestatus
       - nagios-var:/usr/local/nagios/var
+      # The Telegram alerts read the .env file of the secrets directory, which
+      # the Jenkins pipeline writes from its credentials, see
+      # docs/notifications.md. A missing file only disables the alerts. The
+      # explicit bind type keeps the path from being read as a named volume.
+      - type: bind
+        source: ${SECRETS_DIR:-./secrets}
+        target: /run/hmd621-secrets
+        read_only: true
 
   thruk:
     build: ./thruk
