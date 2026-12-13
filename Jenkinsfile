@@ -68,6 +68,8 @@ pipeline {
         // curl runs on the agent host for the Telegram notification below. The
         // notification is optional, so a missing curl must not block the build.
         sh 'command -v curl || echo "curl is missing on the agent, the Telegram notification will fail"'
+        // render_devices.py runs on the agent host and needs PyYAML.
+        sh '''python3 -c 'import yaml' || { echo "python3 with PyYAML (package python3-yaml) is missing on the agent" >&2; exit 1; }'''
       }
     }
 
@@ -78,6 +80,15 @@ pipeline {
           cd "$COMPOSE_DIR"
           docker compose -p "$COMPOSE_PROJECT" config -q
         '''
+      }
+    }
+
+    // The generated host configuration must match the inventory. A hand edit
+    // of network-devices.cfg or a forgotten render fails the build here,
+    // before the images are built.
+    stage('Check the generated configuration') {
+      steps {
+        sh 'python3 scripts/render_devices.py --check'
       }
     }
 

@@ -98,6 +98,14 @@ docker compose exec nagios ls -l /run/livestatus/
 
 Expected: a line `livestatus: ... opened UNIX socket at /run/livestatus/live.sock` in the log, and the socket with mode `0660` owned by `nagios:nagios`. Thruk reports the backend `Nagios` as up on its home page. If the core logs `Error: Could not load module`, the Livestatus module does not match the core, see the fallback in [ADR 0002](../adr/0002-thruk-livestatus.md).
 
+List the hosts the core reports through Livestatus:
+
+```bash
+docker compose exec nagios sh -c "printf 'GET hosts\nColumns: name state\n\n' | /usr/local/nagios/libexec/unixcat /run/livestatus/live.sock"
+```
+
+Expected: one line per host of the inventory, for example `rtr1.academy;0` when the router is up.
+
 ## 6a. Check SNMP access to the router
 
 ```bash
