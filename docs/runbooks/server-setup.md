@@ -116,6 +116,10 @@ Both commands must return `OK`. If the first one times out, check the router ACL
 
 ## Updates
 
+Jenkins deploys every merge into `master`, see [Deployment in ci-cd.md](../ci-cd.md#deployment). Do not edit files in the clone by hand: a changed tracked file blocks the next deployment.
+
+Without Jenkins, for example during a Jenkins outage, deploy by hand:
+
 ```bash
 cd ~/HMD621_monitoring
 git pull
@@ -125,7 +129,7 @@ docker compose up -d --build
 
 ## Configuration changes
 
-After pulling changes to `nagios/conf.d/`, validate first and restart only if validation passes:
+Jenkins validates and deploys configuration changes. After a manual `git pull` of changes to `nagios/conf.d/`, validate first and restart only if validation passes:
 
 ```bash
 docker compose exec nagios /usr/local/nagios/bin/nagios -v /usr/local/nagios/etc/nagios.cfg
@@ -152,7 +156,7 @@ The generated file `nagios/conf.d/network-devices.cfg` is never edited by hand.
 
 ## Continuous integration
 
-A Jenkins pipeline builds the images and validates the object configuration. It never deploys, so the steps in this runbook stay the way to deploy.
+A Jenkins pipeline builds the images, validates the object configuration and deploys every `master` build that passes, see [ADR 0003](../adr/0003-jenkins-automatic-deployment.md). The steps in this runbook stay for the first setup, for recovery and for a Jenkins outage.
 
 The pipeline needs the same checks without touching the running container. It uses its own Compose project, `hmd621_monitoring_ci`, so the validation container never touches the production volume. The build stage builds both images, the Nagios core and Thruk:
 

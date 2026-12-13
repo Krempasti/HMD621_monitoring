@@ -14,15 +14,14 @@ Phase 1 covers one device: a Cisco ISR4431/K9 running IOS-XE 17.9.5a at `10.7.0.
 |---|---|
 | Nagios Core 4.5.14 in Docker | Implemented and running |
 | Nagios web interface (CGI and PHP) | Implemented, reachable only inside the Docker network |
-| Thruk web interface with Livestatus | Implemented, the primary web interface on `https://10.7.99.103:4433/thruk/` |
+| Thruk web interface with Livestatus | Implemented per [ADR 0002](docs/adr/0002-thruk-livestatus.md), the primary web interface on `https://10.7.99.103:4433/thruk/` |
 | ICMP, uptime, and memory checks | Implemented, SNMP results pending |
 | Hostgroups and inventory from the IPAM | Implemented, new devices start with the ICMP host check |
 | CPU check (80/90%) | Implemented, OID index confirmed, server verification pending |
 | Interface checks (Gi0/0/0, Gi0/0/1, Service-Engine0/4/0) | Implemented, server verification pending |
 | Temperature check | Not supported by the ISR4431 (SNMP reports no object) |
-| Jenkins pipeline (build and validation) | Implemented, the Jenkins job is not configured yet |
-| Thruk web interface | Implemented per [ADR 0002](docs/adr/0002-thruk-livestatus.md) |
-| Telegram alerts (WARNING, CRITICAL, DOWN, recovery) | Implemented, see [docs/notifications.md](docs/notifications.md), server verification pending |
+| Jenkins pipeline (build, validation, automatic deployment of `master`) | Build and validation running, deployment per [ADR 0003](docs/adr/0003-jenkins-automatic-deployment.md) |
+| Telegram alerts (WARNING, CRITICAL, DOWN, recovery) | Implemented and verified, see [docs/notifications.md](docs/notifications.md) |
 | LibreNMS and SNMP traps | Deferred |
 | Hikvision cameras and Linux servers | Later phases |
 
