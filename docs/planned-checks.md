@@ -168,9 +168,17 @@ to be confirmed before they are added either.
   violation on an expected port and one on a port that is configured for
   auto recovery.
 - **Open:** port security has to be configured on the switch, without it
-  there are no objects to read.
-- **Status:** not implemented, port security is not confirmed on the
-  switches.
+  there are no objects to read. The distinction between an expected port and
+  a port with auto recovery needs per port data that the inventory does not
+  carry yet.
+- **Status:** implemented as the service `Port security violations` of the
+  hostgroup `cisco_switches` in `nagios/conf.d/cisco-switches.cfg`. The
+  wrapper `check_cisco_port_security.sh` reads `cpsIfViolationCount`
+  (`1.3.6.1.4.1.9.9.315.1.2.1.1.9`) and reports the violations since the
+  previous check, so a historical counter does not alert forever. A
+  violation is a WARNING, the warning threshold is a starting value to
+  calibrate. Port security is not confirmed on the switches, until it is
+  configured the check returns UNKNOWN.
 
 ### 5. Availability of the uplink to the router
 
