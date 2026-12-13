@@ -61,6 +61,10 @@ pipeline {
         sh "test -d '${SECRETS_DIR}'"
         sh "test -f '${SECRETS_DIR}/nagios_admin_password'"
         sh "test -f '${SECRETS_DIR}/snmp_community'"
+        // The Telegram alerts of the core. Compose refuses to start without
+        // the files, the values themselves may be empty.
+        sh "test -f '${SECRETS_DIR}/telegram_bot_token'"
+        sh "test -f '${SECRETS_DIR}/telegram_chat_id'"
         // curl runs on the agent host for the Telegram notification below. The
         // notification is optional, so a missing curl must not block the build.
         sh 'command -v curl || echo "curl is missing on the agent, the Telegram notification will fail"'

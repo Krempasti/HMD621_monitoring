@@ -58,6 +58,29 @@ printf '$USER1$=/usr/local/nagios/libexec\n$USER5$=%s\n' "$SNMP_RO_COMMUNITY" > 
 chown root:nagios "$RESOURCE_FILE"
 chmod 640 "$RESOURCE_FILE"
 
+# The Telegram alerts, see docs/notifications.md. The notification script runs
+# as the nagios user and cannot read /run/secrets, so the values are copied
+# into a file that only root and the nagios group can read. Missing or empty
+# values disable the alerts, the core still starts.
+TELEGRAM_CONF=/usr/local/nagios/etc/telegram.conf
+TELEGRAM_BOT_TOKEN=""
+TELEGRAM_CHAT_ID=""
+if [ -f /run/secrets/telegram_bot_token ]; then
+  TELEGRAM_BOT_TOKEN="$(cat /run/secrets/telegram_bot_token)"
+fi
+if [ -f /run/secrets/telegram_chat_id ]; then
+  TELEGRAM_CHAT_ID="$(cat /run/secrets/telegram_chat_id)"
+fi
+if [ -n "$TELEGRAM_BOT_TOKEN" ] && [ -n "$TELEGRAM_CHAT_ID" ]; then
+  ( umask 077; printf 'TELEGRAM_BOT_TOKEN=%s\nTELEGRAM_CHAT_ID=%s\n' "$TELEGRAM_BOT_TOKEN" "$TELEGRAM_CHAT_ID" > "$TELEGRAM_CONF" )
+  chown root:nagios "$TELEGRAM_CONF"
+  chmod 640 "$TELEGRAM_CONF"
+else
+  rm -f "$TELEGRAM_CONF"
+  echo "The Telegram secrets are missing or empty, the alerts are disabled" >&2
+fi
+unset TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID
+
 if [ ! -f /certs/nagios.crt ] || [ ! -f /certs/nagios.key ]; then
   echo "Generating self-signed certificate for ${CERT_IP}"
   openssl req -x509 -nodes -newkey rsa:2048 -days 825 \

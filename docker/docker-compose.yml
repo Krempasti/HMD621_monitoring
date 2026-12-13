@@ -20,6 +20,9 @@ services:
     secrets:
       - nagios_admin_password
       - snmp_community
+      # The Telegram alerts of the core, see docs/notifications.md.
+      - telegram_bot_token
+      - telegram_chat_id
     volumes:
       # The object configuration is bind mounted from the clone on the server.
       # The entrypoint normalizes the file modes, so the mount is writable for
@@ -61,3 +64,7 @@ secrets:
     file: ${SECRETS_DIR:-./secrets}/nagios_admin_password
   snmp_community:
     file: ${SECRETS_DIR:-./secrets}/snmp_community
+  telegram_bot_token:
+    file: ${SECRETS_DIR:-./secrets}/telegram_bot_token
+  telegram_chat_id:
+    file: ${SECRETS_DIR:-./secrets}/telegram_chat_id

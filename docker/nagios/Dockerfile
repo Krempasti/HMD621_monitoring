@@ -93,10 +93,27 @@ RUN mkdir -p /usr/local/nagios/etc/conf.d /certs \
  && a2enconf servername \
  && sed -i 's#/etc/ssl/certs/ssl-cert-snakeoil.pem#/certs/nagios.crt#; s#/etc/ssl/private/ssl-cert-snakeoil.key#/certs/nagios.key#' /etc/apache2/sites-available/default-ssl.conf
 
+# The Telegram alerts, see docs/notifications.md. curl sends the message, it
+# is installed in a layer of its own so the compiled layers above stay cached.
+# The contact nagiosadmin of the sample configuration notifies by email, and
+# the image has no mail binary: its notifications are disabled, the alerts go
+# through the telegram contact of nagios/conf.d/notifications.cfg. The grep
+# fails the build when the sample file changes and the edit does not apply.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends curl \
+ && rm -rf /var/lib/apt/lists/* \
+ && sed -i \
+      -e '/contact_name *nagiosadmin/a\    host_notifications_enabled      0' \
+      -e '/contact_name *nagiosadmin/a\    service_notifications_enabled   0' \
+      /usr/local/nagios/etc/objects/contacts.cfg \
+ && grep -q '^ *service_notifications_enabled *0' /usr/local/nagios/etc/objects/contacts.cfg \
+ && grep -q '^ *host_notifications_enabled *0' /usr/local/nagios/etc/objects/contacts.cfg
+
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh
 COPY supervisord.conf /etc/supervisord.conf
 COPY plugins/check_cisco_mem.sh /usr/local/nagios/libexec/check_cisco_mem.sh
-RUN chmod 755 /usr/local/nagios/libexec/check_cisco_mem.sh
+COPY plugins/notify_telegram.sh /usr/local/nagios/libexec/notify_telegram.sh
+RUN chmod 755 /usr/local/nagios/libexec/check_cisco_mem.sh /usr/local/nagios/libexec/notify_telegram.sh
 RUN chmod +x /usr/local/bin/entrypoint.sh
 
 EXPOSE 443

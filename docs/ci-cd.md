@@ -12,7 +12,7 @@ is never touched by Jenkins, and the deployment stays a manual step of
 
 1. Checkout the repository on the agent.
 2. Verify the agent: Docker and Docker Compose are installed, the secret
-   directory with both files exists, curl is available for the Telegram
+   directory with all four files exists, curl is available for the Telegram
    notification, and python3 with PyYAML is available for the inventory
    check.
 3. Validate the Compose file with `docker compose config -q`. The quiet flag
@@ -67,8 +67,10 @@ secret, see `docker/secrets/README.md`:
 | --- | --- |
 | `nagios_admin_password` | the Nagios web interface password |
 | `snmp_community` | the SNMPv2c read-only community of the router |
+| `telegram_bot_token` | the bot token of the monitoring alerts, see [notifications.md](notifications.md) |
+| `telegram_chat_id` | the chat id of the monitoring alerts |
 
-The `Verify agent` stage checks that the directory and both files exist. The
+The `Verify agent` stage checks that the directory and all four files exist. The
 Compose file resolves the directory from `SECRETS_DIR`:
 
 ```yaml
@@ -157,7 +159,9 @@ to a temporary file with mode 0600 and handed to curl through `--config`; the
 file is removed when the step ends, also when the request fails.
 
 These notifications are about the build, not about the monitored devices. The
-monitoring alerts to Telegram are a separate phase, see ADR 0001.
+monitoring alerts are sent by the Nagios core itself, with their own secret
+files, see [notifications.md](notifications.md). The same bot and chat may be
+used for both.
 
 ## Reproducing the pipeline on the server
 
