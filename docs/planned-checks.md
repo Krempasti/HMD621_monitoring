@@ -100,8 +100,9 @@ docker compose exec nagios snmpwalk -v2c -c "$(cat secrets/snmp_community)" <add
 Both switches are enabled in the inventory together with the hardware health
 check, check 3. No SNMP walk was available before, the first results after
 the deployment are the verification, see
-[ADR 0004](adr/0004-check-nwc-health.md). For the interface checks the uplink
-interfaces have to be added to the inventory.
+[ADR 0004](adr/0004-check-nwc-health.md). The uplink interface checks of
+check 5 resolve the `ifIndex` from `ifDescr` at check time, so no walk has
+to be confirmed before they are added either.
 
 ### 1. PoE budget and per port consumption
 
@@ -164,9 +165,20 @@ interfaces have to be added to the inventory.
 
 - **Detects:** the switch is reachable, but its uplink to the router is down
   or flapping.
-- **Implementation:** the interface status checks, once the uplink interfaces
-  are defined in the inventory. No new check needed, only an inventory entry.
+- **Implementation:** the interface status checks. The wrapper
+  `check_ifoper_by_name.sh` resolves the `ifIndex` of the named interface
+  from `ifDescr` (1.3.6.1.2.1.2.2.1.2) and reads `ifOperStatus`
+  (1.3.6.1.2.1.2.2.1.8), so the services carry interface names instead of
+  indexes that have to be walked first.
 - **State:** CRITICAL on a down uplink.
+- **Status:** implemented in `nagios/conf.d/cisco-switches.cfg` as one
+  service per uplink interface, bound to the switch hosts (not to the
+  hostgroup, the interfaces differ per switch): `Uplink Gi0/43 to
+  rtr1.academy` on `sw3.academy` and `Po1 member Gi0/45` / `Po1 member
+  Gi0/46` on both switches. Alerts go to Telegram on CRITICAL and the
+  recovery through `notified-service`. Verification on the switches
+  pending, as for check 3 the first results after the deployment are the
+  verification.
 - **Note, the topology from the reference project:** `sw3.academy` uses
   `GigabitEthernet0/43` as the direct link to `rtr1.academy`. `sw3.school`
   has no direct link to the router, it uses `Port-channel1`, the EtherChannel
