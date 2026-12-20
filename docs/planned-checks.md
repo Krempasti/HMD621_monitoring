@@ -100,8 +100,9 @@ docker compose exec nagios snmpwalk -v2c -c "$(cat secrets/snmp_community)" <add
 Both switches are enabled in the inventory together with the hardware health
 check, check 3. No SNMP walk was available before, the first results after
 the deployment are the verification, see
-[ADR 0004](adr/0004-check-nwc-health.md). For the interface checks the uplink
-interfaces have to be added to the inventory.
+[ADR 0004](adr/0004-check-nwc-health.md). The uplink interface checks of
+check 5 resolve the `ifIndex` from `ifDescr` at check time, so no walk has
+to be confirmed before they are added either.
 
 ### 1. PoE budget and per port consumption
 
@@ -121,15 +122,26 @@ interfaces have to be added to the inventory.
 
 - **Detects:** an unstable switching fabric, a loop or a flapping port. The
   switch stays reachable, the topology changes do not.
-- **Implementation:** BRIDGE-MIB, `dot1dStpTopChanges` as a delta over the
-  check interval, per VLAN through the `community@vlan` syntax of the SNMP
-  tools.
+- **Implementation:** BRIDGE-MIB, `dot1dStpTopChanges`
+  (`1.3.6.1.2.1.17.2.4.0`) as a delta over the check interval, per VLAN
+  through the `community@vlan` syntax of the SNMP tools. The wrapper
+  `check_stp_top_changes.sh` keeps the previous counter value and its
+  timestamp in a state file in the `nagios-var` volume and reports the
+  delta normalized to changes per 5 minutes. The first check after a
+  state loss, and the first check after the counter was reset by a
+  device restart, only stores the baseline and reports UNKNOWN.
 - **State:** WARNING above a configured rate over an interval, CRITICAL on a
   sustained rate.
-- **Open:** the rate has to be calibrated with a baseline first.
-- **Status:** not implemented here. The reference project deployed this
-  check for the same switches with starting thresholds, the objects work on
-  these platforms.
+- **Open:** the rate has to be calibrated with a baseline first. Which
+  VLANs beside the default context (0) are worth a service of their own
+  is part of that baseline.
+- **Status:** implemented as the service `STP topology changes` of the
+  hostgroup `cisco_switches` in `nagios/conf.d/cisco-switches.cfg`, in the
+  default VLAN context, with the starting thresholds WARNING from 5 and
+  CRITICAL from 20 changes per 5 minutes. Alerts go to Telegram on
+  WARNING, CRITICAL and the recovery. Verification on the switches
+  pending, as for check 3 the first results after the deployment are the
+  verification and the baseline for the thresholds.
 
 ### 3. Hardware health, temperature, fans and power supplies
 
@@ -156,17 +168,36 @@ interfaces have to be added to the inventory.
   violation on an expected port and one on a port that is configured for
   auto recovery.
 - **Open:** port security has to be configured on the switch, without it
-  there are no objects to read.
-- **Status:** not implemented, port security is not confirmed on the
-  switches.
+  there are no objects to read. The distinction between an expected port and
+  a port with auto recovery needs per port data that the inventory does not
+  carry yet.
+- **Status:** implemented as the service `Port security violations` of the
+  hostgroup `cisco_switches` in `nagios/conf.d/cisco-switches.cfg`. The
+  wrapper `check_cisco_port_security.sh` reads `cpsIfViolationCount`
+  (`1.3.6.1.4.1.9.9.315.1.2.1.1.9`) and reports the violations since the
+  previous check, so a historical counter does not alert forever. A
+  violation is a WARNING, the warning threshold is a starting value to
+  calibrate. Port security is not confirmed on the switches, until it is
+  configured the check returns UNKNOWN.
 
 ### 5. Availability of the uplink to the router
 
 - **Detects:** the switch is reachable, but its uplink to the router is down
   or flapping.
-- **Implementation:** the interface status checks, once the uplink interfaces
-  are defined in the inventory. No new check needed, only an inventory entry.
+- **Implementation:** the interface status checks. The wrapper
+  `check_ifoper_by_name.sh` resolves the `ifIndex` of the named interface
+  from `ifDescr` (1.3.6.1.2.1.2.2.1.2) and reads `ifOperStatus`
+  (1.3.6.1.2.1.2.2.1.8), so the services carry interface names instead of
+  indexes that have to be walked first.
 - **State:** CRITICAL on a down uplink.
+- **Status:** implemented in `nagios/conf.d/cisco-switches.cfg` as one
+  service per uplink interface, bound to the switch hosts (not to the
+  hostgroup, the interfaces differ per switch): `Uplink Gi0/43 to
+  rtr1.academy` on `sw3.academy` and `Po1 member Gi0/45` / `Po1 member
+  Gi0/46` on both switches. Alerts go to Telegram on CRITICAL and the
+  recovery through `notified-service`. Verification on the switches
+  pending, as for check 3 the first results after the deployment are the
+  verification.
 - **Note, the topology from the reference project:** `sw3.academy` uses
   `GigabitEthernet0/43` as the direct link to `rtr1.academy`. `sw3.school`
   has no direct link to the router, it uses `Port-channel1`, the EtherChannel
@@ -184,19 +215,37 @@ devices.
 
 - **Detects:** an overloaded router. The routing, the firewall and the
   connection tracking of the whole site share one CPU.
-- **Implementation:** MIKROTIK-MIB, the processor load object. The root of
-  the MIB is `1.3.6.1.4.1.14988`, the leaf for the CPU load has to be read
-  from the device.
+- **Implementation:** HOST-RESOURCES-MIB, `hrProcessorLoad`
+  (`1.3.6.1.2.1.25.3.3.1.2`), one row per processor. RouterOS 7 does not
+  expose the processor load as a MIKROTIK-MIB scalar, the standard MIB is the
+  source. The row indexes are read from the device, the plugin discovers them
+  at check time.
 - **State:** the same thresholds as the Cisco devices, warning 80, critical
-  95, sustained.
+  95, sustained. The CPU service of `rtr1.academy` uses warning 80 and
+  critical 90, see `cisco-isr4431.cfg`; the two numbers are not the same.
+- **Status:** implemented as the service `CPU load` of `gw1.academy` in
+  `nagios/conf.d/mikrotik-routers.cfg`, with the command `check_mikrotik_cpu`
+  in `nagios/conf.d/commands-snmp.cfg` and the plugin
+  `docker/nagios/plugins/check_mikrotik_resource.sh`. The highest processor of
+  the device decides the state, so a saturated core is not hidden by the idle
+  ones. A sustained condition is reported after `max_check_attempts` of the
+  generic-service template, as for every other service.
 
 ### 2. Memory usage
 
 - **Detects:** memory pressure on the router, a classic cause for a crash of
   RouterOS under load.
-- **Implementation:** MIKROTIK-MIB, the memory objects. The used and the free
-  memory have to be read from the device.
-- **State:** the same thresholds as the Cisco devices.
+- **Implementation:** HOST-RESOURCES-MIB, `hrStorageTable`
+  (`1.3.6.1.2.1.25.2.3.1`), the row whose `hrStorageDescr` is `main memory`.
+  `hrStorageUsed` and `hrStorageSize` give the usage. RouterOS 7 does not
+  expose the memory as MIKROTIK-MIB objects, the standard MIB is the source.
+- **State:** the same thresholds as the Cisco devices, warning 85, critical
+  95 percent.
+- **Status:** implemented as the service `Memory` of `gw1.academy` in
+  `nagios/conf.d/mikrotik-routers.cfg`, with the command
+  `check_mikrotik_memory` in `nagios/conf.d/commands-snmp.cfg` and the same
+  plugin as the CPU check. The row is found by its description, so the
+  `hrStorageIndex` of the board does not matter.
 
 ### 3. Board health, temperature and voltage
 
@@ -205,23 +254,62 @@ devices.
   the voltage depend on the board model, the objects have to be read from the
   device.
 - **State:** the thresholds of the vendor for the board model.
+- **Status:** implemented for `gw1.academy` as the service `Board health` in
+  `nagios/conf.d/mikrotik-routers.cfg`, with the command
+  `check_mikrotik_health` in `nagios/conf.d/commands-snmp.cfg` and the plugin
+  `docker/nagios/plugins/check_mikrotik_health.sh`. The plugin reads the
+  temperature sensors and the supply voltage of `mtxrHealth`, scales the
+  deci-units and reports an absent object as UNKNOWN instead of OK. Warning
+  65 C is the vendor default of `fan-full-speed-temp`, critical 70 C and the
+  input range 12-57 V come from the datasheet of the board model. The first
+  check after the deployment confirms the sensors that the board exposes, the
+  other MikroTik devices follow with their own entry.
 
 ### 4. DHCP pool usage
 
 - **Detects:** the DHCP pool of the site is exhausted and new devices cannot
   get an address, while everything else looks healthy.
-- **Implementation:** MIKROTIK-MIB, the DHCP lease objects. RouterOS 7 does
-  not expose every DHCP detail over SNMP, the coverage has to be confirmed
-  on the device. Without a MIB object the fallback is a count of the leases
-  through the RouterOS API, which needs a different kind of plugin.
-- **State:** WARNING above a configured share of the pool size.
+- **Implementation:** MIKROTIK-MIB, `mtxrDHCPLeaseCount`
+  (`1.3.6.1.4.1.14988.1.1.6.1`, Gauge32), the number of the active leases of
+  the device. RouterOS reports no object with the size of the pool, the size is
+  a property of the RouterOS configuration, so the check takes it as an
+  argument and reports the usage in percent of it. No RouterOS API access is
+  needed, the object is enough.
+- **State:** WARNING above a configured share of the pool size, 85 percent,
+  critical 95 percent, as for the memory.
+- **Status:** implemented as the service `DHCP leases` of `gw1.academy` in
+  `nagios/conf.d/mikrotik-routers.cfg`, with the command `check_mikrotik_dhcp`
+  in `nagios/conf.d/commands-snmp.cfg` and the plugin
+  `docker/nagios/plugins/check_mikrotik_dhcp.sh`. An absent object is UNKNOWN
+  instead of OK. The open value is the size of the DHCP pool of the router:
+  the service starts with 254, the count of the usable addresses of a /24, the
+  size of the network gw1.academy shares with rtr1.academy. The first check
+  prints the actual lease count, the argument is narrowed once the pool range
+  is confirmed. A pool narrower than 254 only delays the warning.
 
 ### 5. Availability of the uplink to rtr1.academy
 
 - **Detects:** the router is reachable, but its link to the Cisco router is
   down or flapping.
-- **Implementation:** the interface status checks, once the interface is
-  defined in the inventory. No new check needed, only an inventory entry.
+- **Implementation:** the interface status check of IF-MIB, with the interface
+  identified by the local address it carries instead of its name.
+  `ipAdEntIfIndex` (`1.3.6.1.2.1.4.20.1.2`) resolves the `ifIndex` of the
+  address, `ifOperStatus` (`1.3.6.1.2.1.2.2.1.8`) gives the state, the message
+  names the interface by its `ifDescr` (`1.3.6.1.2.1.2.2.1.2`). The name of an
+  interface is a property of the RouterOS configuration, the address is the one
+  the monitoring already knows, so the check survives a rename of the port.
+- **State:** CRITICAL when the interface is not up, even though the router
+  stays reachable.
+- **Status:** implemented as the service `Uplink to rtr1.academy` of
+  `gw1.academy` in `nagios/conf.d/mikrotik-routers.cfg`, with the command
+  `check_mikrotik_uplink` in `nagios/conf.d/commands-snmp.cfg` and the plugin
+  `docker/nagios/plugins/check_mikrotik_uplink.sh`. The address is 10.5.5.1,
+  the address of the router in the network it shares with rtr1.academy, which
+  holds 10.5.5.2. When that address is configured on a bridge, the bridge stays
+  up while one member port is up; such a device needs a per port service with
+  `check_ifoper_by_name.sh` instead, as the Cisco switches have. The first
+  check prints the resolved interface, so the device reveals the name without a
+  manual walk.
 
 ## Checks for the WiFi devices
 
@@ -287,9 +375,10 @@ the wireless state is partial and has to be verified first.
 | Check | Device class | Effort | Value | Depends on |
 | --- | --- | --- | --- | --- |
 | Unexpected restart | every device | low | high | nothing |
-| CPU load | MikroTik router | low | high | the MIKROTIK-MIB objects |
-| Memory usage | MikroTik router | low | high | the MIKROTIK-MIB objects |
-| Uplink interfaces in the inventory | switches and router | low | high | the uplink ports are known |
+| CPU load | MikroTik router | low | high | the HOST-RESOURCES-MIB objects |
+| Memory usage | MikroTik router | low | high | the HOST-RESOURCES-MIB objects |
+| Uplink interfaces in the inventory | switches and router | low | high | the local address of the link |
+| DHCP pool usage | MikroTik router | low | medium | the pool size of the router |
 | Board health | MikroTik devices | low | medium | the MIKROTIK-MIB objects |
 | Default route and next hop | edge router | medium | high | the routing protocol |
 | PoE budget | switches | medium | medium | not applicable, no PoE |
@@ -300,7 +389,6 @@ the wireless state is partial and has to be verified first.
 | Hardware health | Cisco devices | low | medium | confirmed on the switches by the reference |
 | STP topology changes | switches | low | medium | confirmed on the switches by the reference |
 | Port security | switches | medium | medium | port security not confirmed |
-| DHCP pool usage | MikroTik router | high | medium | the DHCP objects or the API |
 | Power supply | edge router | medium | medium | the REDUNDANCY objects |
 
 The wireless checks are the most valuable and the most uncertain at the same

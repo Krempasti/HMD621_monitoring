@@ -21,6 +21,8 @@ Phase 1 covers one device: a Cisco ISR4431/K9 running IOS-XE 17.9.5a at `10.7.0.
 | Interface checks (Gi0/0/0, Gi0/0/1, Service-Engine0/4/0) | Implemented, server verification pending |
 | Temperature check | Not supported by the ISR4431 (SNMP reports no object) |
 | Hardware health of the switches sw3.school and sw3.academy (temperature, fans, power supplies) | Implemented with `check_nwc_health` per [ADR 0004](docs/adr/0004-check-nwc-health.md), verification on the switches pending |
+| Uplink availability of the switches (sw3.academy Gi0/43 to rtr1.academy, Port-channel1 members Gi0/45 and Gi0/46 on both switches) | Implemented, interface resolved by name at check time, verification on the switches pending |
+| Spanning tree topology change rate of the switches | Implemented with starting thresholds (WARNING from 5, CRITICAL from 20 changes per 5 minutes, default VLAN context), baseline calibration pending |
 | Jenkins pipeline (build, validation, automatic deployment of `master`) | Build and validation running, deployment per [ADR 0003](docs/adr/0003-jenkins-automatic-deployment.md) |
 | Telegram alerts (WARNING, CRITICAL, DOWN, recovery) | Implemented and verified, see [docs/notifications.md](docs/notifications.md) |
 | LibreNMS and SNMP traps | Deferred |
